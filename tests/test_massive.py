@@ -86,7 +86,16 @@ def test_transient_failures_retry(first):
 
     assert api.get("/retry") == {"status": "OK"}
     assert len(api._session.calls) == 2
-    assert sleeps == [1]
+    assert len(sleeps) == 1 and sleeps[0] == pytest.approx(1, abs=0.05)
+
+
+def test_rate_limit_honors_retry_after_seconds():
+    sleeps = []
+    limited = Response(429, {})
+    limited.headers = {"Retry-After": "37"}
+    api = client([limited, Response(payload={"status": "OK"})], sleep=sleeps.append)
+    assert api.get("/retry") == {"status": "OK"}
+    assert len(sleeps) == 1 and sleeps[0] == pytest.approx(37, abs=0.05)
 
 
 def test_malformed_json_is_sanitized_and_does_not_leak_credentials():

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from threading import Lock
 from collections.abc import Mapping
 from typing import Any, Callable
 from urllib.parse import urljoin, urlsplit
@@ -38,7 +41,35 @@ class MassiveClient:
         self._session = session or requests.Session()
         self._sleep = sleep
         self._min_request_interval = min_request_interval
-        self._last_request = None
+        self._next_request = 0.0
+        self._request_lock = Lock()
+
+    @staticmethod
+    def _retry_after(response, default):
+        value = getattr(response, "headers", {}).get("Retry-After", "").strip()
+        if value.isascii() and value.isdigit() and len(value) <= 10:
+            return int(value)
+        try:
+            stamp = parsedate_to_datetime(value)
+            return max(0, (stamp - datetime.now(timezone.utc)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            return default
+
+    def _get_response(self, url, params, attempt):
+        with self._request_lock:
+            delay = self._next_request - time.monotonic()
+            if delay > 0:
+                self._sleep(delay)
+            self._next_request = time.monotonic() + self._min_request_interval
+            response = self._session.get(
+                url, params=dict(params) if params is not None else None,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                timeout=self._timeout_seconds, allow_redirects=False,
+            )
+            if response.status_code == 429:
+                cooldown = self._retry_after(response, max(self._min_request_interval, 2**attempt))
+                self._next_request = max(self._next_request, time.monotonic() + cooldown)
+            return response
 
     def _url(self, path: str) -> str:
         url = urljoin(f"{self._base_url}/", path)
@@ -51,16 +82,7 @@ class MassiveClient:
         last_error: Exception | None = None
         for attempt in range(self._retries + 1):
             try:
-                if self._last_request is not None and self._min_request_interval:
-                    self._sleep(max(0, self._min_request_interval - (time.monotonic() - self._last_request)))
-                self._last_request = time.monotonic()
-                response = self._session.get(
-                    url,
-                    params=dict(params) if params is not None else None,
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                    timeout=self._timeout_seconds,
-                    allow_redirects=False,
-                )
+                response = self._get_response(url, params, attempt)
             except (requests.Timeout, requests.ConnectionError) as exc:
                 last_error = exc
                 if attempt < self._retries:
@@ -84,7 +106,8 @@ class MassiveClient:
             last_error = MassiveError(f"Massive request failed: HTTP {code}", kind=kind, http_status=code)
             transient = response.status_code == 429 or response.status_code >= 500
             if transient and attempt < self._retries:
-                self._sleep(2**attempt)
+                if code != 429:
+                    self._sleep(2**attempt)
                 continue
             raise last_error
 

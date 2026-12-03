@@ -212,6 +212,7 @@ def _dependencies(settings: Settings) -> Dependencies:
             base_url=settings.massive_base_url,
             timeout_seconds=settings.provider_timeout_seconds,
             retries=settings.provider_retries,
+            min_request_interval=12.5,
         )
         data = FallbackMarketData(
             MassiveMarketData(
