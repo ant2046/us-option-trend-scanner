@@ -6,6 +6,10 @@ on:
       timezone: "America/New_York"
   workflow_dispatch:
     inputs:
+      amplitude_holdout:
+        type: boolean
+        description: "Validate amplitude labels on completed sessions after 2026-12-02"
+        default: false
       replay:
         type: boolean
         description: "Replay the latest 20 completed sessions"
@@ -30,15 +34,20 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -e .
       - name: Validation dry run
-        if: inputs.replay != true
+        if: inputs.replay != true && inputs.amplitude_holdout != true
         env:
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
         run: python -m market_scanner.main --dry-run --archive-json scan-results/scan.json
       - name: Historical dry run
-        if: github.event_name == 'workflow_dispatch' && inputs.replay == true
+        if: github.event_name == 'workflow_dispatch' && inputs.replay == true && inputs.amplitude_holdout != true
         env:
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
         run: python -m market_scanner.replay --output scan-results/replay
+      - name: Amplitude holdout dry run
+        if: github.event_name == 'workflow_dispatch' && inputs.amplitude_holdout == true
+        env:
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+        run: python -m market_scanner.amplitude_holdout --output scan-results/amplitude-holdout.json
       - name: Archive scan
         if: always()
         uses: actions/upload-artifact@v4

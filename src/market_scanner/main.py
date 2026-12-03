@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
 
+from .amplitude import MassiveAmplitude
+
 from .calendar import MarketSessionService
 from .config import ConfigError, Settings, SYMBOLS
 from .data import FallbackMarketData, YahooMarketData
@@ -66,6 +68,7 @@ class Dependencies:
     settings: Settings = field(default_factory=Settings)
     enrichment: object | None = None
     scorer: object | None = None
+    amplitude: object | None = None
 
 
 def _provider_summary(deps: Dependencies) -> str:
@@ -196,7 +199,15 @@ def run_scan(deps: Dependencies, *, now: datetime, send: bool, archive: Path | N
     deps.output(summary)
 
     status = RunStatus.DATA_FAILED if len(failures) == len(SYMBOLS) else RunStatus.SUCCESS
-    save(status=status, providers=summary, report=asdict(report), quotes=quotes)
+    observations = {}
+    if archive is not None and deps.amplitude is not None:
+        for item in candidates:
+            symbol = item.signal.symbol
+            observations[symbol] = deps.amplitude.assess(symbol, now)
+            if observations[symbol]["flagged"]:
+                deps.output(f"{symbol} 观察标签：盘前振幅偏高")
+    save(status=status, providers=summary, report=asdict(report), quotes=quotes,
+         amplitude_observations=observations)
     return RunResult(status, len(candidates), len(failures), enrichment_failure_count)
 
 
@@ -206,6 +217,7 @@ def _dependencies(settings: Settings) -> Dependencies:
     yahoo_event_news = YahooEventNewsProvider(macro_calendar=macro_calendar, settings=settings)
     data = yahoo_data
     event_news = yahoo_event_news
+    amplitude = None
     if settings.massive_api_key:
         massive_client = MassiveClient(
             settings.massive_api_key,
@@ -214,6 +226,7 @@ def _dependencies(settings: Settings) -> Dependencies:
             retries=settings.provider_retries,
             min_request_interval=12.5,
         )
+        amplitude = MassiveAmplitude(massive_client)
         data = FallbackMarketData(
             MassiveMarketData(
                 massive_client,
@@ -244,6 +257,7 @@ def _dependencies(settings: Settings) -> Dependencies:
         settings=settings,
         enrichment=enrichment,
         scorer=AssessmentScorer(settings),
+        amplitude=amplitude,
     )
 
 
