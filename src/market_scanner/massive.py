@@ -11,6 +11,11 @@ import requests
 class MassiveError(RuntimeError):
     """A sanitized Massive request failure."""
 
+    def __init__(self, message, *, kind="invalid_response", http_status=None):
+        super().__init__(message)
+        self.kind = kind
+        self.http_status = http_status
+
 
 class MassiveClient:
     def __init__(
@@ -61,18 +66,22 @@ class MassiveClient:
                 if attempt < self._retries:
                     self._sleep(2**attempt)
                     continue
-                raise MassiveError("Massive request failed: network error") from exc
+                raise MassiveError("Massive request failed: network error",
+                                   kind="timeout" if isinstance(exc, requests.Timeout) else "connection_error") from None
 
             if response.status_code == 200:
                 try:
                     payload = response.json()
                 except Exception as exc:
-                    raise MassiveError("Massive request failed: invalid JSON") from exc
+                    raise MassiveError("Massive request failed: invalid JSON", kind="invalid_json", http_status=200) from None
                 if not isinstance(payload, dict):
                     raise MassiveError("Massive request failed: invalid payload")
                 return payload
 
-            last_error = MassiveError(f"Massive request failed: HTTP {response.status_code}")
+            code = response.status_code
+            kind = {401: "authentication", 403: "forbidden", 429: "rate_limited"}.get(
+                code, "server_error" if code >= 500 else "http_error")
+            last_error = MassiveError(f"Massive request failed: HTTP {code}", kind=kind, http_status=code)
             transient = response.status_code == 429 or response.status_code >= 500
             if transient and attempt < self._retries:
                 self._sleep(2**attempt)

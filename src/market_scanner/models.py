@@ -50,6 +50,8 @@ class PremarketQuote:
     detail: str | None = None
     source: str | None = None
     fallback_reason: str | None = None
+    massive_error_type: str | None = None
+    massive_http_status: int | None = None
 
 
 @dataclass(frozen=True)

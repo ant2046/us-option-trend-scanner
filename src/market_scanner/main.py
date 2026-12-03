@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, time
 from enum import StrEnum
 from pathlib import Path
 from typing import Callable
@@ -27,6 +28,17 @@ from .signals import SignalEngine
 
 
 NY = ZoneInfo("America/New_York")
+
+
+def schedule_metadata(scan_start, runner_start, trigger):
+    actual = scan_start.astimezone(NY)
+    expected = datetime.combine(actual.date(), time(8, 30), NY)
+    offset = (actual - expected).total_seconds()
+    window = "early" if offset < 0 else "late" if offset > 900 else "in_window"
+    return dict(trigger=trigger, scheduled_target=expected.isoformat(),
+                target_basis="scan_date_america_new_york", runner_start=runner_start,
+                actual_scan_start=actual.isoformat(), offset_seconds=offset,
+                window=window, eligible_for_scheduled_validation=trigger == "schedule" and window == "in_window")
 
 
 class RunStatus(StrEnum):
@@ -112,7 +124,8 @@ def run_scan(deps: Dependencies, *, now: datetime, send: bool, archive: Path | N
             quotes[symbol] = dict(source=quote.source or (
                 "yahoo" if quote.observed_at and isinstance(deps.data, YahooMarketData) else None),
                 requested_at=requested_at.isoformat(), quote_time=quote.observed_at,
-                age_seconds=age, status=quote.status, fallback_reason=quote.fallback_reason)
+                age_seconds=age, status=quote.status, fallback_reason=quote.fallback_reason,
+                massive_error_type=quote.massive_error_type, massive_http_status=quote.massive_http_status)
         if signal is None:
             continue
         if quote.status.value != "ok":
@@ -246,8 +259,11 @@ def main(argv: list[str] | None = None) -> int:
         settings = Settings.from_env(require_webhook=args.send)
     except ConfigError as exc:
         parser.error(str(exc))
-    result = run_scan(_dependencies(settings), now=datetime.now(NY), send=args.send, archive=args.archive_json,
-                      quote_clock=lambda: datetime.now(NY))
+    deps = _dependencies(settings)
+    now = datetime.now(NY)
+    timing = schedule_metadata(now, os.getenv("SCAN_RUNNER_START"), os.getenv("GITHUB_EVENT_NAME", "local"))
+    result = run_scan(deps, now=now, send=args.send, archive=args.archive_json,
+                      quote_clock=lambda: datetime.now(NY), archive_metadata={"schedule": timing})
     if result.status in {RunStatus.SUCCESS, RunStatus.SKIPPED_MARKET_CLOSED}:
         return 0
     return 1

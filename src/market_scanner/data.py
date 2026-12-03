@@ -60,7 +60,7 @@ class FallbackMarketData:
         try:
             primary = self._primary.premarket_quote(symbol, now)
         except Exception as exc:
-            primary = PremarketQuote(symbol, QuoteStatus.ERROR, None, None, type(exc).__name__)
+            primary = PremarketQuote(symbol, QuoteStatus.ERROR, None, None, massive_error_type="provider_error")
         if primary.status == QuoteStatus.OK:
             self._massive_successes += 1
             return replace(primary, source="massive")
@@ -71,7 +71,8 @@ class FallbackMarketData:
             fallback = PremarketQuote(symbol, QuoteStatus.ERROR, None, None, type(exc).__name__)
         selected = max((primary, fallback), key=self._quote_rank)
         source = ("massive" if selected is primary else "yahoo") if selected.observed_at else None
-        return replace(selected, source=source, fallback_reason=f"massive_{primary.status.value};yahoo_{fallback.status.value}")
+        return replace(selected, source=source, fallback_reason=f"massive_{primary.status.value};yahoo_{fallback.status.value}",
+                       massive_error_type=primary.massive_error_type, massive_http_status=primary.massive_http_status)
 
     def source_summary(self) -> str:
         source = "massive+yahoo" if self._massive_successes and self._fallbacks else "massive" if self._massive_successes else "yahoo_fallback" if self._fallbacks else "not_used"

@@ -16,6 +16,18 @@ from market_scanner.scoring import AssessmentScorer
 
 
 NY = ZoneInfo("America/New_York")
+
+
+def test_schedule_metadata_distinguishes_early_late_and_manual():
+    from market_scanner.main import schedule_metadata
+
+    def timing(hour, minute, trigger="schedule"):
+        return schedule_metadata(datetime(2026, 12, 2, hour, minute, tzinfo=NY), "runner", trigger)
+
+    assert timing(8, 29)["window"] == "early"
+    assert timing(8, 45)["eligible_for_scheduled_validation"]
+    assert timing(8, 46)["window"] == "late"
+    assert not timing(8, 30, "workflow_dispatch")["eligible_for_scheduled_validation"]
 NOW = datetime(2026, 11, 19, 8, 30, tzinfo=NY)
 
 
@@ -94,7 +106,8 @@ def test_validation_archives_benchmark_quotes_even_without_candidates(tmp_path):
         def premarket_quote(self, symbol, now):
             from datetime import timedelta
             return PremarketQuote(symbol, QuoteStatus.OK, 101, now - timedelta(seconds=90),
-                                  source="yahoo", fallback_reason="massive_stale;yahoo_ok")
+                                  source="yahoo", fallback_reason="massive_error;yahoo_ok",
+                                  massive_error_type="rate_limited", massive_http_status=429)
 
     path = tmp_path / "scan.json"
     dependencies = Dependencies(FakeCalendar(), ObservedData(), NoSignals(),
@@ -106,7 +119,9 @@ def test_validation_archives_benchmark_quotes_even_without_candidates(tmp_path):
     assert set(snapshot["quotes"]) == {"SPY", "QQQ"}
     assert snapshot["quotes"]["SPY"]["age_seconds"] == 90
     assert snapshot["quotes"]["SPY"]["source"] == "yahoo"
-    assert snapshot["quotes"]["SPY"]["fallback_reason"] == "massive_stale;yahoo_ok"
+    assert snapshot["quotes"]["SPY"]["fallback_reason"] == "massive_error;yahoo_ok"
+    assert snapshot["quotes"]["SPY"]["massive_http_status"] == 429
+    assert snapshot["quotes"]["SPY"]["massive_error_type"] == "rate_limited"
 
 
 def test_validation_archives_closed_session_without_requests(tmp_path):

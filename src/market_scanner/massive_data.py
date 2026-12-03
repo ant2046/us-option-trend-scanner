@@ -6,6 +6,7 @@ import exchange_calendars as xcals
 import pandas as pd
 
 from .data import MarketDataError, REQUIRED_COLUMNS
+from .massive import MassiveError
 from .models import PremarketQuote, QuoteStatus
 
 
@@ -68,8 +69,12 @@ class MassiveMarketData:
                 paginate=True,
             )
             frame = self._frame(results, now.tzinfo)
-        except Exception as exc:
-            return PremarketQuote(symbol, QuoteStatus.ERROR, None, None, type(exc).__name__)
+        except MassiveError as exc:
+            return PremarketQuote(symbol, QuoteStatus.ERROR, None, None,
+                                  massive_error_type=exc.kind, massive_http_status=exc.http_status)
+        except Exception:
+            return PremarketQuote(symbol, QuoteStatus.ERROR, None, None,
+                                  massive_error_type="invalid_bar_data")
         if frame.empty:
             return PremarketQuote(symbol, QuoteStatus.MISSING, None, None, "no premarket quote")
         valid = (
