@@ -135,8 +135,8 @@ def render_png(report: ScanReport, *, font_path: str | None = None) -> bytes:
     y = 365
     if not candidates:
         draw.rounded_rectangle((36, y, 824, y + 210), radius=24, fill="#ffffff")
-        _text(draw, (230, y + 70), "今日无符合条件标的", regular_28, "#142a4b")
-        _text(draw, (205, y + 120), "保持耐心，不为交易而交易", regular_20, "#687690")
+        _text(draw, (230, y + 70), "数据不足，无法确认候选" if report.failures else "今日无符合条件标的", regular_28, "#142a4b")
+        _text(draw, (205, y + 120), "请查看行情异常标的" if report.failures else "保持耐心，不为交易而交易", regular_20, "#687690")
         y += 230
     else:
         for item in candidates:

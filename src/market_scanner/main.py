@@ -69,6 +69,7 @@ class Dependencies:
     enrichment: object | None = None
     scorer: object | None = None
     amplitude: object | None = None
+    quote_data: object | None = None
 
 
 def _provider_summary(deps: Dependencies) -> str:
@@ -116,23 +117,24 @@ def run_scan(deps: Dependencies, *, now: datetime, send: bool, archive: Path | N
     candidates = []
     quotes = {}
     quote_failures: list[str] = []
+    quote_data = deps.quote_data if deps.quote_data is not None else deps.data
     for symbol in SYMBOLS:
         signal = signals.get(symbol)
         if signal is None and not (archive is not None and symbol in ("SPY", "QQQ")):
             continue
         requested_at = quote_clock() if quote_clock is not None else now
-        quote = deps.data.premarket_quote(symbol, requested_at)
+        quote = quote_data.premarket_quote(symbol, requested_at)
         if archive is not None:
             age = (requested_at - quote.observed_at).total_seconds() if quote.observed_at else None
             quotes[symbol] = dict(source=quote.source or (
-                "yahoo" if quote.observed_at and isinstance(deps.data, YahooMarketData) else None),
+                "yahoo" if quote.observed_at and isinstance(quote_data, YahooMarketData) else None),
                 requested_at=requested_at.isoformat(), quote_time=quote.observed_at,
                 age_seconds=age, status=quote.status, fallback_reason=quote.fallback_reason,
                 massive_error_type=quote.massive_error_type, massive_http_status=quote.massive_http_status)
-        if signal is None:
-            continue
         if quote.status.value != "ok":
             quote_failures.append(symbol)
+        if signal is None:
+            continue
         candidates.append(evaluate_premarket(signal, quote, settings=deps.settings))
     candidates = rank_candidates(candidates)
 
@@ -207,7 +209,8 @@ def run_scan(deps: Dependencies, *, now: datetime, send: bool, archive: Path | N
             if observations[symbol]["flagged"]:
                 deps.output(f"{symbol} 观察标签：盘前振幅偏高")
     save(status=status, providers=summary, report=asdict(report), quotes=quotes,
-         amplitude_observations=observations)
+         amplitude_observations=observations, report_status=report.coverage_status,
+         premarket_quote_mode=deps.settings.premarket_quote_source)
     return RunResult(status, len(candidates), len(failures), enrichment_failure_count)
 
 
@@ -226,7 +229,8 @@ def _dependencies(settings: Settings) -> Dependencies:
             retries=settings.provider_retries,
             min_request_interval=12.5,
         )
-        amplitude = MassiveAmplitude(massive_client)
+        if settings.premarket_quote_source != "yahoo":
+            amplitude = MassiveAmplitude(massive_client)
         data = FallbackMarketData(
             MassiveMarketData(
                 massive_client,
@@ -258,6 +262,7 @@ def _dependencies(settings: Settings) -> Dependencies:
         enrichment=enrichment,
         scorer=AssessmentScorer(settings),
         amplitude=amplitude,
+        quote_data=yahoo_data if settings.premarket_quote_source == "yahoo" else None,
     )
 
 

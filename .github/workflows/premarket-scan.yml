@@ -37,6 +37,7 @@ jobs:
         if: inputs.replay != true && inputs.amplitude_holdout != true
         env:
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          PREMARKET_QUOTE_SOURCE: yahoo
         run: python -m market_scanner.main --dry-run --archive-json scan-results/scan.json
       - name: Historical dry run
         if: github.event_name == 'workflow_dispatch' && inputs.replay == true && inputs.amplitude_holdout != true

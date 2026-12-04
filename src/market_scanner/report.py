@@ -27,6 +27,12 @@ class ScanReport:
     assessments: tuple[CandidateAssessment, ...] = ()
     total_candidate_count: int | None = None
 
+    @property
+    def coverage_status(self) -> str:
+        if self.failures:
+            return "insufficient_data"
+        return "candidates_found" if self.candidates else "no_candidates"
+
 
 def _candidate_lines(item: Candidate) -> list[str]:
     signal = item.signal
@@ -67,7 +73,9 @@ def render_markdown(report: ScanReport, *, max_chars: int = 3800) -> list[str]:
     ]
     body: list[str] = []
     if not report.candidates:
-        body.append("## 今日无符合条件标的")
+        body.append("## 数据不足，无法确认是否有候选" if report.failures else "## 今日无符合条件标的")
+    elif report.failures:
+        body.append("> 数据不足：下方仅展示已识别候选，部分结果无法确认。")
     assessment_by_symbol = {
         assessment.candidate.signal.symbol: assessment
         for assessment in report.assessments

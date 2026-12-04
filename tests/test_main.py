@@ -18,6 +18,19 @@ from market_scanner.scoring import AssessmentScorer
 NY = ZoneInfo("America/New_York")
 
 
+def test_yahoo_quote_mode_keeps_massive_daily_provider(monkeypatch):
+    from market_scanner.config import Settings
+    from market_scanner.data import FallbackMarketData, YahooMarketData
+    from market_scanner.main import _dependencies
+
+    monkeypatch.setenv("MASSIVE_API_KEY", "fixture")
+    monkeypatch.setenv("PREMARKET_QUOTE_SOURCE", "yahoo")
+    deps = _dependencies(Settings.from_env(require_webhook=False))
+    assert isinstance(deps.data, FallbackMarketData)
+    assert isinstance(deps.quote_data, YahooMarketData)
+    assert deps.quote_data is deps.data._fallback
+
+
 def test_schedule_metadata_distinguishes_early_late_and_manual():
     from market_scanner.main import schedule_metadata
 

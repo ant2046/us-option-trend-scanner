@@ -24,8 +24,10 @@ def test_render_candidate_and_no_candidate_reports():
     text = render_markdown(report([candidate()]))[0]
     assert all(value in text for value in ["2026-11-19", "09:30", "AAPL", "平台突破", "101.00", "95.00", "90.00", "92.00", "仅供研究"])
 
+    assert "今日无符合条件标的" in render_markdown(report())[0]
     empty = render_markdown(report(failures=("TSLA",)))[0]
-    assert "今日无符合条件标的" in empty
+    assert "数据不足，无法确认是否有候选" in empty
+    assert "今日无符合条件标的" not in empty
     assert "TSLA" in empty
 
 
