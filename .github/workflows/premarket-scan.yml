@@ -6,6 +6,10 @@ on:
       timezone: "America/New_York"
   workflow_dispatch:
     inputs:
+      trial_send:
+        type: boolean
+        description: "Single authorized Dec 8 trial, fresh data only"
+        default: false
       amplitude_holdout:
         type: boolean
         description: "Validate amplitude labels on completed sessions after 2026-12-02"
@@ -49,6 +53,11 @@ jobs:
         env:
           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
         run: python -m market_scanner.amplitude_holdout --output scan-results/amplitude-holdout.json
+      - name: Gated single trial delivery
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.trial_send == true && inputs.replay != true && inputs.amplitude_holdout != true && github.run_attempt == 1
+        env:
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+        run: python -m market_scanner.trial_delivery scan-results/scan.json
       - name: Archive scan
         if: always()
         uses: actions/upload-artifact@v4
