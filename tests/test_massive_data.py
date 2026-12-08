@@ -48,6 +48,18 @@ def test_daily_history_maps_bars_to_previous_sessions():
     assert paginate is True
 
 
+def test_daily_history_maps_overnight_open_to_trade_date_before_filtering():
+    data = MassiveMarketData(Client([
+        bar("2026-12-04 00:00", 98),
+        bar("2026-12-06 21:00", 99),
+        bar("2026-12-07 21:00", 100),
+    ]))
+    frame = data.daily_history("SPY", datetime(2026, 12, 8, 9, 30, tzinfo=NY))
+    assert list(frame.index.strftime("%Y-%m-%d %H:%M")) == ["2026-12-04 00:00", "2026-12-07 00:00"]
+    assert frame["Close"].tolist() == [98, 99]
+    assert frame["Volume"].tolist() == [1234, 1234]
+
+
 def test_daily_history_rejects_empty_malformed_and_stale_results():
     completed_before = datetime(2026, 11, 20, 9, 30, tzinfo=NY)
 

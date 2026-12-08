@@ -29,7 +29,7 @@ class ReplayData:
             rows = self.client.get(
                 f"/v2/aggs/ticker/{symbol}/range/1/day/{self.first - timedelta(days=200)}/{self.last - timedelta(days=1)}",
                 {"adjusted": "true", "sort": "asc", "limit": 50000}, paginate=True)
-            self.cache[symbol] = self.market._frame(rows, NY)
+            self.cache[symbol] = self.market._daily_frame(rows)
         frame = self.cache[symbol]
         days = frame.index.date
         bars = frame.loc[(days >= cutoff.date() - timedelta(days=200)) & (days < cutoff.date())].dropna()

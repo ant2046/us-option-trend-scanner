@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import exchange_calendars as xcals
 import pandas as pd
@@ -8,6 +9,10 @@ import pandas as pd
 from .data import MarketDataError, REQUIRED_COLUMNS
 from .massive import MassiveError
 from .models import PremarketQuote, QuoteStatus
+
+
+NY = ZoneInfo("America/New_York")
+OVERNIGHT_TRADE_DATE_START = date(2026, 12, 7)
 
 
 class MassiveMarketData:
@@ -37,6 +42,21 @@ class MassiveMarketData:
         frame = pd.DataFrame(rows, columns=("Timestamp", *REQUIRED_COLUMNS)).set_index("Timestamp")
         return frame.sort_index()
 
+    def _daily_frame(self, results) -> pd.DataFrame:
+        frame = self._frame(results, NY)
+        dates = []
+        for stamp in frame.index:
+            next_date = stamp.date() + timedelta(days=1)
+            if stamp.time() == time(21) and next_date >= OVERNIGHT_TRADE_DATE_START:
+                if not self._calendar.is_session(pd.Timestamp(next_date)):
+                    raise MarketDataError("Massive overnight daily bar maps to a non-session")
+                stamp = pd.Timestamp(next_date, tz=NY)
+            dates.append(stamp)
+        frame.index = pd.DatetimeIndex(dates, tz=NY, name=frame.index.name)
+        if frame.index.date.size != len(set(frame.index.date)):
+            raise MarketDataError("Massive daily bars contain duplicate trade dates")
+        return frame.sort_index()
+
     def daily_history(self, symbol: str, completed_before: datetime) -> pd.DataFrame:
         end = completed_before.date()
         start = end - timedelta(days=200)
@@ -46,7 +66,7 @@ class MassiveMarketData:
                 {"adjusted": "true", "sort": "asc", "limit": 50000},
                 paginate=True,
             )
-            frame = self._frame(results, completed_before.tzinfo)
+            frame = self._daily_frame(results)
         except MarketDataError:
             raise
         except Exception as exc:
